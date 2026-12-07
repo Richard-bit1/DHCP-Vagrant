@@ -1,61 +1,61 @@
-# Práctica Servidor DHCP con Vagrant (`isc-dhcp-server`) - RBC
+# DHCP Server Lab with Vagrant (`isc-dhcp-server`) - RBC
 
-Este repositorio contiene el despliegue automatizado y la documentación técnica de una infraestructura de red virtualizada con **Vagrant** y **VirtualBox** sobre Debian (`debian/bullseye64`), implementando un servidor DHCP (`isc-dhcp-server`) con enrutamiento NAT, asignación dinámica de direcciones IP y reservas estáticas por dirección MAC.
-
----
-
-## Tabla de Contenidos
-1. [Arquitectura de Red](#1-arquitectura-de-red)
-2. [Chuleta Rápida para Examen](#2-chuleta-rápida-para-examen)
-3. [Estructura del Repositorio](#3-estructura-del-repositorio)
-4. [Configuración de Vagrant (`Vagrantfile`)](#4-configuración-de-vagrant-vagrantfile)
-5. [Configuración del Servidor DHCP (`dhcpd.conf`)](#5-configuración-del-servidor-dhcp-dhcpdconf)
-6. [Comandos de Verificación y Diagnóstico](#6-comandos-de-verificación-y-diagnóstico)
-7. [Teoría Clave de DHCP para Examen](#7-teoría-clave-de-dhcp-para-examen)
+This repository contains the automated deployment and technical documentation for a virtualized network infrastructure built with **Vagrant** and **VirtualBox** on Debian (`debian/bullseye64`), implementing an authoritative DHCP server (`isc-dhcp-server`) with NAT routing, dynamic IP address allocation, and MAC-based static reservations.
 
 ---
 
-## 1. Arquitectura de Red
+## Table of Contents
+1. [Network Architecture](#1-network-architecture)
+2. [Exam Quick-Reference Cheat Sheet](#2-exam-quick-reference-cheat-sheet)
+3. [Repository Structure](#3-repository-structure)
+4. [Vagrant Configuration (`Vagrantfile`)](#4-vagrant-configuration-vagrantfile)
+5. [DHCP Server Configuration (`dhcpd.conf`)](#5-dhcp-server-configuration-dhcpdconf)
+6. [Verification & Diagnostic Commands](#6-verification--diagnostic-commands)
+7. [Key DHCP Theory for Exams](#7-key-dhcp-theory-for-exams)
 
-El escenario despliega tres máquinas virtuales conectadas a una red interna aislada de VirtualBox llamada **`intnet`** (`192.168.57.0/24`), además de la interfaz NAT por defecto de Vagrant (`eth0`) para gestión SSH y salida a Internet:
+---
 
-| Máquina | Rol | Interfaz Interna (`eth1`) | Configuración IP | Descripción |
+## 1. Network Architecture
+
+The topology consists of three virtual machines connected to an isolated VirtualBox internal network named **`intnet`** (`192.168.57.0/24`), alongside Vagrant's default NAT interface (`eth0`) used for SSH management and outbound Internet access:
+
+| Machine | Role | Internal Interface (`eth1`) | IP Configuration | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| **`srv`** | Servidor DHCP + Router NAT | `192.168.57.10` | Estática | Ejecuta `isc-dhcp-server` escuchando en `eth1` y enruta el tráfico de la subred hacia Internet (`eth0`). |
-| **`c1`** | Cliente DHCP Dinámico | `192.168.57.20` – `.50` | Dinámica (`dhcp`) | Obtiene su IP, máscara, puerta de enlace y DNS automáticamente del rango dinámico. |
-| **`printer`** | Cliente con IP Reservada | `192.168.57.111` *(o `.100`)* | Dinámica con reserva MAC | Identificada por su MAC fija `08:00:27:11:22:33`, recibe siempre la misma IP reservada. |
+| **`srv`** | DHCP Server + NAT Router | `192.168.57.10` | Static | Runs `isc-dhcp-server` listening on `eth1` and routes internal subnet traffic out to the Internet (`eth0`). |
+| **`c1`** | Dynamic DHCP Client | `192.168.57.20` – `.50` | Dynamic (`dhcp`) | Automatically receives its IP address, subnet mask, default gateway, and DNS servers from the dynamic pool. |
+| **`printer`** | Reserved-IP DHCP Client | `192.168.57.111` *(or `.100`)* | Dynamic with MAC reservation | Identified by its fixed MAC address `08:00:27:11:22:33`, always receiving the same reserved IP address. |
 
 ---
 
-## 2. Chuleta Rápida para Examen
+## 2. Exam Quick-Reference Cheat Sheet
 
-### Tabla de Sustitución (Qué cambiar si el examen pide otros datos)
-| Parámetro | Valor actual en el repo | Dónde cambiarlo |
+### Substitution Checklist (What to Update for Different Exam Requirements)
+| Parameter | Current Value in Repo | Where to Update It |
 | :--- | :--- | :--- |
-| **Red y máscara** | `192.168.57.0` / `255.255.255.0` | `Vagrantfile` (IP de `srv`) y bloque `subnet` de `dhcpd.conf`. |
-| **Rango dinámico** | `192.168.57.20` a `192.168.57.50` | Directiva `range` dentro de `subnet` en `dhcpd.conf`. |
-| **Puerta de enlace** | `192.168.57.10` | Directiva `option routers` en `dhcpd.conf`. |
-| **Dominio y DNS** | `rbc.test` / `10.0.0.2, 4.4.4.4` | `option domain-name` y `option domain-name-servers` en `dhcpd.conf`. |
-| **Interfaz de escucha** | `eth1` | `INTERFACESv4="eth1"` en `/etc/default/isc-dhcp-server`. |
-| **MAC e IP reservada** | `08:00:27:11:22:33` -> `.111` | `Vagrantfile` (`mac: "080027112233"`, sin dos puntos) y bloque `host` de `dhcpd.conf` (con dos puntos). |
-| **Tiempos de concesión** | `86400`s (1 día) / `7200`s (2 horas) | `default-lease-time` y `max-lease-time` (en segundos). |
+| **Network & Netmask** | `192.168.57.0` / `255.255.255.0` | `Vagrantfile` (`srv` IP) and `subnet` declaration in `dhcpd.conf`. |
+| **Dynamic IP Range** | `192.168.57.20` to `192.168.57.50` | `range` directive inside `subnet` in `dhcpd.conf`. |
+| **Default Gateway** | `192.168.57.10` | `option routers` directive in `dhcpd.conf`. |
+| **Domain & DNS Servers** | `rbc.test` / `10.0.0.2, 4.4.4.4` | `option domain-name` and `option domain-name-servers` in `dhcpd.conf`. |
+| **Listening Interface** | `eth1` | `INTERFACESv4="eth1"` in `/etc/default/isc-dhcp-server`. |
+| **Reserved MAC & IP** | `08:00:27:11:22:33` -> `.111` | `Vagrantfile` (`mac: "080027112233"`, no colons) and `host` block in `dhcpd.conf` (with colons). |
+| **Lease Timers** | `86400`s (1 day) / `7200`s (2 hours) | `default-lease-time` and `max-lease-time` (in seconds). |
 
-### Comandos Imprescindibles en el Examen
+### Essential Exam Commands (Validation & Troubleshooting)
 ```bash
-# 1. Validar sintaxis de dhcpd.conf antes de reiniciar (en srv)
+# 1. Validate dhcpd.conf syntax before restarting (inside srv)
 sudo dhcpd -t -cf /etc/dhcp/dhcpd.conf
 
-# 2. Reiniciar y comprobar estado del servicio DHCP (en srv)
+# 2. Restart and check DHCP service status (inside srv)
 sudo systemctl restart isc-dhcp-server
 sudo systemctl status isc-dhcp-server
 
-# 3. Comprobar que escucha en el puerto UDP 67
+# 3. Verify the daemon is listening on UDP port 67
 sudo ss -lunp | grep 67
 
-# 4. Ver concesiones activas entregadas por el servidor (en srv)
+# 4. Inspect active leases issued by the server (inside srv)
 cat /var/lib/dhcp/dhcpd.leases
 
-# 5. Forzar renovación de IP en un cliente (en c1 o printer)
+# 5. Force an IP renewal on a client (inside c1 or printer)
 sudo dhclient -r eth1 && sudo dhclient -v eth1
 ip -4 addr show eth1
 cat /etc/resolv.conf
@@ -64,25 +64,25 @@ ip route
 
 ---
 
-## 3. Estructura del Repositorio
+## 3. Repository Structure
 
 ```text
 .
-├── .gitignore      # Ignora el directorio local .vagrant/
-├── Vagrantfile     # Definición de VMs (srv, c1, printer) y aprovisionamiento automático
-├── dhcpd.conf      # Plantilla de configuración del servidor ISC DHCP
-└── README.md       # Documentación técnica y guía de referencia
+├── .gitignore      # Ignores the local .vagrant/ state directory
+├── Vagrantfile     # Defines VMs (srv, c1, printer) and automated shell provisioning
+├── dhcpd.conf      # Standalone ISC DHCP server configuration template
+└── README.md       # Technical documentation and exam quick-reference guide
 ```
 
 ---
 
-## 4. Configuración de Vagrant (`Vagrantfile`)
+## 4. Vagrant Configuration (`Vagrantfile`)
 
-El `Vagrantfile` automatiza todo el laboratorio en un único `vagrant up`:
-* Desactiva la actualización automática del plugin `vagrant-vbguest` para evitar errores de compilación del kernel durante el arranque.
-* Configura la tarjeta de red secundaria (`eth1`) en modo red interna (`virtualbox__intnet: "intnet"`).
-* En **`srv`**, instala `isc-dhcp-server`, configura `INTERFACESv4="eth1"` en `/etc/default/isc-dhcp-server`, escribe `/etc/dhcp/dhcpd.conf`, activa el reenvío de paquetes IPv4 (`net.ipv4.ip_forward=1`) y habilita NAT (`MASQUERADE`) sobre `eth0` para dar salida a Internet a los clientes de la red interna.
-* En **`printer`**, asigna la dirección MAC fija `080027112233` (en formato sin separadores `:`, tal como exige Vagrant) para que coincida con la reserva definida en el servidor.
+The `Vagrantfile` automates the entire lab deployment in a single `vagrant up`:
+* Disables automatic `vagrant-vbguest` updates to prevent kernel header compilation issues during boot.
+* Attaches the secondary network interface (`eth1`) to the isolated internal network (`virtualbox__intnet: "intnet"`).
+* On **`srv`**, installs `isc-dhcp-server`, sets `INTERFACESv4="eth1"` in `/etc/default/isc-dhcp-server`, writes `/etc/dhcp/dhcpd.conf`, enables IPv4 packet forwarding (`net.ipv4.ip_forward=1`), and configures NAT (`MASQUERADE`) on `eth0` so internal clients can reach external networks.
+* On **`printer`**, sets the static MAC address `080027112233` (formatted without colons as required by Vagrant) so it matches the `host` reservation on the server.
 
 ```ruby
 Vagrant.configure("2") do |config|
@@ -144,83 +144,83 @@ end
 
 ---
 
-## 5. Configuración del Servidor DHCP (`dhcpd.conf`)
+## 5. DHCP Server Configuration (`dhcpd.conf`)
 
-El archivo `/etc/dhcp/dhcpd.conf` se divide en tres bloques:
-1. **Parámetros globales:** Establecen tiempos de concesión por defecto de 24 horas (`86400` s) y máximo de 8 días (`691200` s), el nombre de dominio de búsqueda (`rbc.test`) y los servidores DNS que recibirán los clientes (`10.0.0.2` y `4.4.4.4`).
-2. **Declaración de subred (`subnet 192.168.57.0`):** Define el *pool* dinámico entre `.20` y `.50` (31 direcciones disponibles) y establece `192.168.57.10` (`srv`) como puerta de enlace predeterminada (`option routers`).
-3. **Reserva estática (`host printer`):** Asocia la MAC `08:00:27:11:22:33` a una dirección fija fuera del rango dinámico (`192.168.57.111` en el aprovisionamiento de `Vagrantfile`, o `192.168.57.100` en la plantilla `dhcpd.conf` del repositorio) con un tiempo de concesión específico de 2 horas (`7200` s).
+The `/etc/dhcp/dhcpd.conf` file is organized into three sections:
+1. **Global Parameters:** Sets a 24-hour (`86400` s) default lease time and an 8-day (`691200` s) maximum lease time, assigns `rbc.test` as the search domain, and pushes `10.0.0.2` and `4.4.4.4` as DNS resolvers.
+2. **Subnet Declaration (`subnet 192.168.57.0`):** Defines the dynamic address pool from `.20` to `.50` (31 available addresses) and sets `192.168.57.10` (`srv`) as the default gateway (`option routers`).
+3. **Static MAC Reservation (`host printer`):** Maps MAC address `08:00:27:11:22:33` to a fixed IP outside the dynamic pool (`192.168.57.111` in the `Vagrantfile` provisioning script, or `192.168.57.100` in the standalone `dhcpd.conf` template) with a dedicated 2-hour (`7200` s) lease duration.
 
 ```dhcpd
-# --- Parámetros Globales ---
-default-lease-time 86400;                     # Concesión por defecto: 1 día (86400 seg)
-max-lease-time 691200;                        # Concesión máxima: 8 días (691200 seg)
-option domain-name "rbc.test";                # Dominio entregado a los clientes
-option domain-name-servers 10.0.0.2, 4.4.4.4; # Servidores DNS globales
+# --- Global Parameters ---
+default-lease-time 86400;                     # Default lease: 1 day (86400 sec)
+max-lease-time 691200;                        # Maximum lease: 8 days (691200 sec)
+option domain-name "rbc.test";                # Domain name pushed to clients
+option domain-name-servers 10.0.0.2, 4.4.4.4; # Global DNS servers
 
-# --- Declaración de la Subred (Rango Dinámico) ---
+# --- Subnet Declaration (Dynamic Pool) ---
 subnet 192.168.57.0 netmask 255.255.255.0 {
-  range 192.168.57.20 192.168.57.50;          # Rango de asignación dinámica para clientes (c1)
-  option routers 192.168.57.10;               # Puerta de enlace por defecto (srv)
+  range 192.168.57.20 192.168.57.50;          # Dynamic allocation range for clients (c1)
+  option routers 192.168.57.10;               # Default gateway (srv)
 }
 
-# --- Reserva Fija por MAC (Printer) ---
+# --- Static Reservation by MAC Address (Printer) ---
 host printer {
-  hardware ethernet 08:00:27:11:22:33;         # Dirección MAC del dispositivo
-  fixed-address 192.168.57.111;               # IP fija reservada (.100 en plantilla standalone)
-  default-lease-time 7200;                    # Tiempo de concesión específico: 2 horas
+  hardware ethernet 08:00:27:11:22:33;         # Device MAC address
+  fixed-address 192.168.57.111;               # Reserved static IP (.100 in standalone template)
+  default-lease-time 7200;                    # Specific lease duration: 2 hours
   max-lease-time 7200;
 }
 ```
 
 ---
 
-## 6. Comandos de Verificación y Diagnóstico
+## 6. Verification & Diagnostic Commands
 
-### En el Servidor (`vagrant ssh srv`)
+### On the DHCP Server (`vagrant ssh srv`)
 ```bash
-# 1. Validar la sintaxis del fichero de configuración
+# 1. Validate configuration file syntax
 sudo dhcpd -t
 
-# 2. Comprobar que el servicio está activo (active/running)
+# 2. Verify the service is active and running
 sudo systemctl status isc-dhcp-server
 
-# 3. Verificar que el demonio escucha en el puerto 67/UDP
+# 3. Confirm the daemon is bound to UDP port 67
 sudo ss -lun
 
-# 4. Consultar el registro de concesiones entregadas
+# 4. View all issued leases
 cat /var/lib/dhcp/dhcpd.leases
 
-# 5. Ver logs del servidor DHCP en tiempo real
+# 5. Follow DHCP server logs in real time
 sudo journalctl -u isc-dhcp-server -f
 ```
 
-### En los Clientes (`vagrant ssh c1` y `vagrant ssh printer`)
+### On the Clients (`vagrant ssh c1` and `vagrant ssh printer`)
 ```bash
-# 1. Comprobar la IP asignada en eth1
-# - En c1 debe estar entre 192.168.57.20 y 192.168.57.50
-# - En printer debe ser exactamente 192.168.57.111 (o .100) con MAC 08:00:27:11:22:33
+# 1. Verify the IP address assigned to eth1
+# - On c1: must fall within 192.168.57.20 - 192.168.57.50
+# - On printer: must be 192.168.57.111 (or .100) with MAC 08:00:27:11:22:33
 ip a show eth1
 
-# 2. Verificar que la puerta de enlace por defecto apunta a srv (192.168.57.10)
+# 2. Verify the default gateway points to srv (192.168.57.10)
 ip route
 
-# 3. Verificar dominio y servidores DNS recibidos por DHCP
+# 3. Verify search domain and DNS servers received via DHCP
 cat /etc/resolv.conf
 ```
 
 ---
 
-## 7. Teoría Clave de DHCP para Examen
+## 7. Key DHCP Theory for Exams
 
-1. **¿Cómo funciona el proceso DORA en DHCP?**
-   * **D**iscover: El cliente envía un broadcast (`0.0.0.0` -> `255.255.255.255`, puerto origen UDP `68`, destino UDP `67`) buscando servidores DHCP.
-   * **O**ffer: El servidor responde ofreciendo una IP disponible, máscara, puerta de enlace, DNS y tiempo de concesión.
-   * **R**equest: El cliente solicita formalmente la configuración ofrecida.
-   * **A**cknowledge: El servidor confirma la asignación y registra la concesión en `/var/lib/dhcp/dhcpd.leases`.
-2. **¿Por qué la `fixed-address` de `printer` (`192.168.57.111`) debe estar fuera del `range` (`20`–`50`)?**
-   Porque `isc-dhcp-server` no excluye automáticamente las direcciones `fixed-address` del *pool* dinámico; si la IP reservada estuviera dentro del `range`, el servidor podría entregársela dinámicamente a otro cliente cuando `printer` estuviera apagada, provocando un conflicto de IP.
-3. **¿Por qué se configura `INTERFACESv4="eth1"` en `/etc/default/isc-dhcp-server`?**
-   En Vagrant, `eth0` es la interfaz NAT de gestión interna de VirtualBox. Si el servidor DHCP escuchara en `eth0`, interferiría con el servidor DHCP integrado de VirtualBox o fallaría al no tener una declaración `subnet` para la red `10.0.2.0/24`.
-4. **¿Qué ocurre cuando un cliente alcanza el 50 % (`T1`) y el 87,5 % (`T2`) de su `default-lease-time`?**
-   Al 50 % (`T1`) envía un `DHCPREQUEST` unicast al servidor original para renovar su concesión; si no recibe respuesta, al 87,5 % (`T2`) envía un `DHCPREQUEST` broadcast para intentar renovar con cualquier servidor DHCP disponible.
+1. **How does the DHCP DORA process work?**
+   * **D**iscover: The client broadcasts a `DHCPDISCOVER` packet (`0.0.0.0` -> `255.255.255.255`, source UDP port `68`, destination UDP port `67`) to locate available DHCP servers.
+   * **O**ffer: The server replies with a `DHCPOFFER` proposing an available IP address, subnet mask, gateway, DNS servers, and lease duration.
+   * **R**equest: The client broadcasts a `DHCPREQUEST` formally accepting the offered parameters.
+   * **A**cknowledge: The server sends a `DHCPACK` confirming the lease and records it in `/var/lib/dhcp/dhcpd.leases`.
+2. **Why must `printer`'s `fixed-address` (`192.168.57.111`) be outside the dynamic `range` (`20`–`50`)?**
+   `isc-dhcp-server` does not automatically exclude `fixed-address` entries from a dynamic `range`. If a reserved IP were inside the dynamic pool, the server could lease that IP to another client while `printer` is offline, causing an IP address conflict when `printer` reconnects.
+3. **Why is `INTERFACESv4="eth1"` set in `/etc/default/isc-dhcp-server`?**
+   In Vagrant, `eth0` is VirtualBox's internal NAT management adapter. Listening on `eth0` would interfere with VirtualBox's built-in DHCP service or cause `isc-dhcp-server` to fail due to having no `subnet` declaration matching `10.0.2.0/24`.
+4. **What happens when a client reaches 50% (`T1`) and 87.5% (`T2`) of its `default-lease-time`?**
+   At 50% (`T1`), the client sends a unicast `DHCPREQUEST` directly to the original DHCP server to renew its lease; if no reply arrives by 87.5% (`T2`), it broadcasts a `DHCPREQUEST` to renew with any available DHCP server on the network.
